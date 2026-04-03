@@ -2,7 +2,7 @@
 // Link to MySql DB Management: http://localhost/phpmyadmin/index.php?route=/database/structure&server=1&db=ajax_demo&table=user
 // db_daily_items
 //   CREATE TABLE `ajax_demo`.`db_daily_items` (`date` DATE NOT NULL , `itemName` VARCHAR(255) NOT NULL , `quantity` INT NOT NULL , `mealTimeSlot` VARCHAR(255) NOT NULL , `time` TIME NOT NULL ) ENGINE = InnoDB;
-//   ALTER TABLE `db_daily_items` ADD INDEX(`date`);
+//   ALTER `db_daily_items` ADD INDEX(`date`);
 
 $itemName = $_GET['item'];
 if (strlen($itemName) == 0)
@@ -11,7 +11,7 @@ if (strlen($itemName) == 0)
 }
 //$itemName = 'מלפפון';
 $date = $_GET['date'];
-$quantity = $_GET['quantity'];
+$quantity = (int)$_GET['quantity'];
 $mealTimeSlot = $_GET['mealTimeSlot'];
 //$time = $_GET['time'];
 date_default_timezone_set("Asia/Jerusalem");
@@ -72,17 +72,34 @@ if (!$con) {
 }
 
 mysqli_select_db($con,$_SESSION['database']);
-$sql = "INSERT INTO table_daily_items (`itmDate`, `itemName`, `quantity`, `mealTimeSlot`, `itmTime`) VALUES ('".$date."', '".$itemName."', ".$quantity.", '".$mealTimeSlot."', '".$time."');";
-printf("SQL query = %s\n",$sql);
-$result = mysqli_query($con, $sql);
+require_once __DIR__ . '/api/v1/includes/sync_lib.php';
 
-if ($result)
-{
-    printf("New record has ID %d.\n", mysqli_insert_id($con));
-}
-else
-{
-    printf("Error creating record.\n");
+if (nutrition_sync_migrated($con)) {
+    $now = nutrition_sync_now_iso();
+    $stmt = $con->prepare(
+        'INSERT INTO table_daily_items (itmDate, itemName, quantity, mealTimeSlot, itmTime, updated_at) VALUES (?,?,?,?,?,?)'
+    );
+    $stmt->bind_param('ssisss', $date, $itemName, $quantity, $mealTimeSlot, $time, $now);
+    $result = $stmt->execute();
+    $newUid = (int)$stmt->insert_id;
+    $stmt->close();
+
+    if ($result) {
+        printf("New record has ID %d.\n", $newUid);
+        $payload = nutrition_sync_daily_payload($newUid, $date, $itemName, $quantity, $mealTimeSlot, $time, $now, null);
+        nutrition_sync_append_log($con, 'daily_item', $newUid, 'upsert', $payload);
+    } else {
+        printf("Error creating record.\n");
+    }
+} else {
+    $sql = "INSERT INTO table_daily_items (`itmDate`, `itemName`, `quantity`, `mealTimeSlot`, `itmTime`) VALUES ('".$con->real_escape_string($date)."', '".$con->real_escape_string($itemName)."', ".$quantity.", '".$con->real_escape_string($mealTimeSlot)."', '".$con->real_escape_string($time)."');";
+    printf("SQL query = %s\n",$sql);
+    $result = mysqli_query($con, $sql);
+    if ($result) {
+        printf("New record has ID %d.\n", mysqli_insert_id($con));
+    } else {
+        printf("Error creating record.\n");
+    }
 }
 
 mysqli_close($con);

@@ -15,3 +15,6 @@ venv/
 .env.production
 __pycache__/
 *.sqlite
+
+# API secrets (copy from api/v1/config.example.php)
+api/v1/config.php

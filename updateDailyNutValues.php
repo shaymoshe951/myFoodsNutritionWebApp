@@ -43,10 +43,21 @@ while($row = mysqli_fetch_array($resultCol)){
 //}
 
 
-// Fetch daily items
+// Fetch daily items (exclude soft-deleted rows when sync columns exist)
 $totalQuantityInGram = 0;
-$sqlDailyItems = "SELECT itemName,quantity,mealTimeSlot,UID,itmTime FROM `table_daily_items` WHERE itmDate='" . $date."' ORDER BY UID DESC;";
-$resultDailyItems = mysqli_query($con, $sqlDailyItems);
+require_once __DIR__ . '/api/v1/includes/sync_lib.php';
+if (nutrition_sync_migrated($con)) {
+    $stmtDaily = $con->prepare(
+        "SELECT itemName,quantity,mealTimeSlot,UID,itmTime FROM `table_daily_items` WHERE itmDate=? AND (deleted_at IS NULL OR deleted_at='') ORDER BY UID DESC"
+    );
+    $stmtDaily->bind_param('s', $date);
+    $stmtDaily->execute();
+    $resultDailyItems = $stmtDaily->get_result();
+} else {
+    $stmtDaily = null;
+    $sqlDailyItems = "SELECT itemName,quantity,mealTimeSlot,UID,itmTime FROM `table_daily_items` WHERE itmDate='" . mysqli_real_escape_string($con, $date) . "' ORDER BY UID DESC;";
+    $resultDailyItems = mysqli_query($con, $sqlDailyItems);
+}
 //echo '<ul dir="rtl">';
 $prevMealState = '';
 date_default_timezone_set("Asia/Jerusalem");
@@ -106,6 +117,9 @@ $lastTimeMark = DateTime::createFromFormat( 'H:i',date('H:i',strtotime('-90 minu
         }
     }
     //echo '</ul>';
+if ($stmtDaily !== null) {
+    $stmtDaily->close();
+}
 echo '<br><br>';
 
 // Load Conversion Tables
