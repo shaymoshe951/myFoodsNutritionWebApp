@@ -53,10 +53,25 @@ while ($row = $res->fetch_assoc()) {
 }
 $stmt->close();
 
+$syncLogRowCount = 0;
+try {
+    $cntRes = $con->query('SELECT COUNT(*) AS c FROM sync_change_log');
+    if ($cntRes) {
+        $cr = $cntRes->fetch_assoc();
+        $syncLogRowCount = (int) ($cr['c'] ?? 0);
+        $cntRes->free();
+    }
+} catch (Throwable $e) {
+    $syncLogRowCount = -1;
+}
+
 echo json_encode(
     [
         'changes' => $changes,
         'next_since_id' => $maxId,
+        'meta' => [
+            'sync_change_log_rows' => $syncLogRowCount,
+        ],
     ],
     JSON_UNESCAPED_UNICODE
 );

@@ -9,3 +9,5 @@ define('NUTRITION_SYNC_DB_HOST', "127.0.0.1");
 define('NUTRITION_SYNC_DB_USER', "your_mysql_user");
 define('NUTRITION_SYNC_DB_PASS', "your_mysql_password");
 define('NUTRITION_SYNC_DB_NAME', "your_database_name");
+
+// Do not add anything after the last define — a lone line containing just '); causes a parse error on the next line.
