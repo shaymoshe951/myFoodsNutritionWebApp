@@ -90,15 +90,14 @@ if ($stmtDaily !== null) {
     $stmtDaily->close();
 }
 
-// Subset for mobile: calories + macros + fiber + sodium (keys must exist in DB).
-$mainKeys = ['energy', 'protein', 'carbohydrate', 'total_lipid_fat', 'dietary_fiber', 'sodium'];
+// Subset for mobile: calories + macros + fiber (keys must exist in DB).
+$mainKeys = ['energy', 'protein', 'carbohydrate', 'total_lipid_fat', 'dietary_fiber'];
 $labelsHe = [
     'energy' => 'קלוריות',
     'protein' => 'חלבונים',
     'carbohydrate' => 'פחמימות',
     'total_lipid_fat' => 'שומנים',
     'dietary_fiber' => 'סיבים תזונתיים',
-    'sodium' => 'נתרן',
 ];
 
 $totals = [];
