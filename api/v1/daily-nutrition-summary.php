@@ -18,7 +18,27 @@ if ($date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
     nutrition_api_json_exit(400, ['error' => 'invalid_date', 'hint' => 'Send JSON {"date":"YYYY-MM-DD"}']);
 }
 
+// Same values as `index.php` / `updateDailyNutValues.php` (`butBrief` / `butFull`).
+$displayType = 'butFull';
+if (is_array($input) && isset($input['display_type'])) {
+    $ds = (string) $input['display_type'];
+    if ($ds === 'butBrief' || $ds === 'butFull') {
+        $displayType = $ds;
+    }
+}
+
 require_once __DIR__ . '/includes/sync_lib.php';
+
+/**
+ * Same percentage as `calc_perc()` in `updateDailyNutValues.php` (rounded integer).
+ */
+function nutrition_calc_perc(array $arrNutValues, string $nut_name, float $cur_dri_goal): int
+{
+    if ($cur_dri_goal <= 0) {
+        return 0;
+    }
+    return (int) round($arrNutValues[$nut_name] / $cur_dri_goal * 100.0, 0);
+}
 
 // Same nutrient columns as updateDailyNutValues.php (fields starting with _).
 $resultCol = mysqli_query($con, 'SHOW COLUMNS FROM table_items_data');
@@ -90,6 +110,78 @@ if ($stmtDaily !== null) {
     $stmtDaily->close();
 }
 
+// --- Attribute metadata (same as updateDailyNutValues.php) ---
+$dailyNutritionGoalsDict = [];
+$nutUnitsToDisplayDict = [];
+$engNameToHebDict = [];
+$resultAttr = mysqli_query(
+    $con,
+    'SELECT nutritionName, nutritionDGoal, nutritionDisplayUnits, hebrewDisplayName FROM table_nutrition_attribute'
+);
+if (!$resultAttr) {
+    nutrition_api_json_exit(500, ['error' => 'nutrition_attribute_query_failed']);
+}
+while ($row = mysqli_fetch_array($resultAttr)) {
+    $dailyNutritionGoalsDict[$row[0]] = $row[1];
+    $nutUnitsToDisplayDict[$row[0]] = $row[2];
+    $engNameToHebDict[$row[0]] = $row[3];
+}
+$engNameToHebDict['gram'] = 'גרם';
+$engNameToHebDict['miliGram'] = 'מ"ג';
+$engNameToHebDict['microGram'] = 'מק"ג';
+$engNameToHebDict['tspn'] = 'כפיות סוכר';
+$engNameToHebDict['calories'] = 'קלוריות';
+
+$nutWeightUnitsToStandardDict = [
+    'gram' => 1,
+    'miliGram' => 0.001,
+    'microGram' => 1e-06,
+    'tspn' => 4.2,
+];
+
+$arrColsNamesToDisplay = [];
+$arrNutValuesToDisplay = [];
+$arrNutUnitsToDisplay = [];
+foreach ($arrColsNames as $engNutName) {
+    $arrColsNamesToDisplay[] = $engNameToHebDict[$engNutName] ?? $engNutName;
+
+    $nutValue = $arrNutValues[$engNutName];
+    $unitToDisp = $nutUnitsToDisplayDict[$engNutName] ?? 'gram';
+    if (array_key_exists($unitToDisp, $nutWeightUnitsToStandardDict)) {
+        $nutValueUnitConv = $nutValue / (1e-9 + floatval($nutWeightUnitsToStandardDict[$unitToDisp]));
+        $nutValueUnitConv = round($nutValueUnitConv, 1);
+    } else {
+        $nutValueUnitConv = $nutValue;
+    }
+    $arrNutValuesToDisplay[] = $nutValueUnitConv;
+    $arrNutUnitsToDisplay[] = $engNameToHebDict[$unitToDisp] ?? $unitToDisp;
+}
+
+$nutrition_rows = [];
+for ($ii = 0; $ii < count($arrColsNames); $ii++) {
+    $nutKey = $arrColsNames[$ii];
+    $curDRIGoal = floatval($dailyNutritionGoalsDict[$nutKey] ?? -1);
+    $percOfDRI = nutrition_calc_perc($arrNutValues, $nutKey, $curDRIGoal);
+
+    $include = ($displayType === 'butFull') || (($percOfDRI < 90) && ($curDRIGoal >= 0));
+    if (!$include) {
+        continue;
+    }
+
+    $amountText = $arrNutValuesToDisplay[$ii] . ' ' . $arrNutUnitsToDisplay[$ii];
+    $percentOut = null;
+    if ($curDRIGoal >= 0) {
+        $percentOut = $percOfDRI;
+    }
+
+    $nutrition_rows[] = [
+        'nutrient_key' => $nutKey,
+        'label_he' => $arrColsNamesToDisplay[$ii],
+        'amount_text' => $amountText,
+        'percent' => $percentOut,
+    ];
+}
+
 // Subset for mobile: calories + macros + fiber (keys must exist in DB).
 $mainKeys = ['energy', 'protein', 'carbohydrate', 'total_lipid_fat', 'dietary_fiber'];
 $labelsHe = [
@@ -116,6 +208,7 @@ echo json_encode(
         'date' => $date,
         'totals' => $totals,
         'labels_he' => $labelsHe,
+        'nutrition_rows' => $nutrition_rows,
     ],
     JSON_UNESCAPED_UNICODE
 );
